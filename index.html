@@ -143,6 +143,9 @@ header{margin-bottom:2vh}
 .time{font-size:min(10vw,14vh)}
 .until{font-size:min(1.7vw,2.4vh)}
 .ctrl{margin-top:2.6vh}
+.ctrl.mrow{margin-top:1.4vh}
+.big.mus{font-size:min(2.6vh,1.7vw);min-height:min(6vh,4vw);padding:.4vh 1.6vw}
+.big.mus[aria-pressed=true]{background:var(--acc);color:var(--accInk)}
 .big{min-height:min(7.5vh,5vw);font-size:min(3.4vh,2.2vw);padding:.6vh 2.4vw}
 .board{max-height:100%;display:flex;flex-direction:column;padding:2.6vh 2vw;overflow:hidden}
 .board h2{font-size:min(3.3vw,4.8vh);margin-bottom:1.8vh}
@@ -208,7 +211,10 @@ body.lunch{background:linear-gradient(light-dark(rgba(255,255,255,0),rgba(10,15,
       <div class="ctrl">
         <button class="big" id="startBtn">시작</button>
         <button class="big alt" id="resetBtn">처음부터</button>
-        <button class="big alt" id="musicBtn" hidden>잔잔한 음악</button>
+        </div>
+      <div class="ctrl mrow">
+        <button class="big alt mus" id="calmBtn">잔잔한 음악</button>
+        <button class="big alt mus" id="funBtn">신나는 음악</button>
       </div>
     </div>
     <div class="board">
@@ -433,10 +439,7 @@ function renderAll() {
     `<button class="chip" data-p="${p}" aria-pressed="${p===c.min}">${p}분</button>`).join('');
   renderRules();
   applyBg();
-  const musicOk = m === 'art' || m === 'morning' || m === 'play';
-  $('musicBtn').hidden = !musicOk;
-  if (!musicOk || m !== lastMusicMode) musicStop();
-  lastMusicMode = m; setMusicLbl(!!(auOn || mus));
+  setMusicLbl();
   if (!running && !paused) { total = left = c.min*60; $('until').textContent=''; paintTime(); }
 }
 
@@ -475,7 +478,7 @@ function beep() {
 }
 
 let paused = false, warned = false;
-let mus = null, lastMusicMode = null;
+let mus = null, musKind = null;
 function genStart() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch(e) { return; }
   if (mus) return;
@@ -505,14 +508,19 @@ function genStart() {
   };
   tick();
   mus = { out, iv: setInterval(tick, 120) };
-  setMusicLbl(true);
+  setMusicLbl();
 }
 function genStop() {
   if (!mus) return;
   const m = mus; mus = null; clearInterval(m.iv);
   try { m.out.gain.cancelScheduledValues(actx.currentTime); m.out.gain.setValueAtTime(m.out.gain.value, actx.currentTime); m.out.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.8); setTimeout(() => m.out.disconnect(), 1200); } catch(e) {}
 }
-function setMusicLbl(on) { $('musicBtn').textContent = on ? '음악 끄기' : (st.mode === 'play' ? '신나는 음악' : '잔잔한 음악'); }
+function setMusicLbl() {
+  $('calmBtn').textContent = musKind === 'calm' ? '음악 끄기' : '잔잔한 음악';
+  $('funBtn').textContent = musKind === 'fun' ? '음악 끄기' : '신나는 음악';
+  $('calmBtn').setAttribute('aria-pressed', musKind === 'calm');
+  $('funBtn').setAttribute('aria-pressed', musKind === 'fun');
+}
 function funStart() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch(e) { return; }
   if (mus) return;
@@ -549,11 +557,12 @@ function funStart() {
   };
   tick();
   mus = { out, iv: setInterval(tick, 100) };
-  setMusicLbl(true);
+  setMusicLbl();
 }
 const ART_MUSIC = ['Sunny Afternoon Drawing.mp3','Springlight in the Classroom.mp3','Fresh Spring Morning.mp3','Fairy-Tale Wonder.mp3','Sunny Afternoon Drawing (1).mp3'];
 let au = null, auOn = false, auFails = 0, auTry = 0, fadeIv = null;
-let auIdx = Math.floor(Math.random() * ART_MUSIC.length);
+const FUN_MUSIC = ['Giggling Music Box.mp3','Giggling Music Box (1).mp3'];
+let LIST = ART_MUSIC, auIdx = 0;
 function fade(to, ms, done) {
   clearInterval(fadeIv);
   const from = au.volume, t0 = Date.now();
@@ -565,29 +574,30 @@ function fade(to, ms, done) {
 }
 function playIdx() {
   const id = ++auTry;
-  au.src = encodeURI(ART_MUSIC[auIdx]);
+  au.src = encodeURI(LIST[auIdx]);
   au.play().then(() => { auFails = 0; }).catch(() => auFail(id));
 }
 function auFail(id) {
   if (!auOn || id !== auTry) return;
   auFails++;
-  if (auFails >= ART_MUSIC.length) { auOn = false; genStart(); return; }
-  auIdx = (auIdx + 1) % ART_MUSIC.length; playIdx();
+  if (auFails >= LIST.length) { auOn = false; musKind === 'fun' ? funStart() : genStart(); return; }
+  auIdx = (auIdx + 1) % LIST.length; playIdx();
 }
-function musicStart() {
-  if (auOn || mus) return;
-  if (st.mode === 'play') { funStart(); return; }
+function musicStart(kind) {
+  if (auOn || mus) musicStop(true);
+  musKind = kind;
+  LIST = kind === 'fun' ? FUN_MUSIC : ART_MUSIC; auIdx = Math.floor(Math.random() * LIST.length);
   if (!au) {
     au = new Audio(); au.preload = 'auto';
-    au.addEventListener('ended', () => { if (!auOn) return; auIdx = (auIdx + 1) % ART_MUSIC.length; playIdx(); });
+    au.addEventListener('ended', () => { if (!auOn) return; auIdx = (auIdx + 1) % LIST.length; playIdx(); });
     au.addEventListener('error', () => auFail(auTry));
   }
-  auOn = true; auFails = 0; au.volume = 0; playIdx(); fade(0.6, 1500); setMusicLbl(true);
+  auOn = true; auFails = 0; au.volume = 0; playIdx(); fade(0.6, 1500); setMusicLbl();
 }
-function musicStop() {
+function musicStop(quick) {
   genStop();
-  if (au && auOn) { auOn = false; fade(0, 800, () => au.pause()); }
-  setMusicLbl(false);
+  if (au && auOn) { auOn = false; if (quick) { clearInterval(fadeIv); au.pause(); } else fade(0, 800, () => au.pause()); }
+  musKind = null; setMusicLbl();
 }
 function setUntil() { const e = new Date(endAt); $('until').textContent = e.getHours() + '시 ' + String(e.getMinutes()).padStart(2,'0') + '분까지'; }
 function applySec(sec) {
@@ -764,7 +774,8 @@ document.addEventListener('fullscreenchange', () => setTimeout(fit, 120));
 try { document.fonts.ready.then(fit); } catch(e) {}
 $('time').addEventListener('click', editTime);
 $('time').addEventListener('keydown', e => { if (e.target === $('time') && e.key === 'Enter') editTime(); });
-$('musicBtn').addEventListener('click', () => (auOn || mus) ? musicStop() : musicStart());
+$('calmBtn').addEventListener('click', () => musKind === 'calm' ? musicStop() : musicStart('calm'));
+$('funBtn').addEventListener('click', () => musKind === 'fun' ? musicStop() : musicStart('fun'));
 $('warnChk').checked = st.warn;
 $('warnSec').value = st.warnSec;
 $('warnSec').addEventListener('change', e => {
