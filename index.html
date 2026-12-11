@@ -143,6 +143,8 @@ header{margin-bottom:2vh}
 .time{font-size:min(10vw,14vh)}
 .until{font-size:min(1.7vw,2.4vh)}
 .ctrl{margin-top:2.6vh}
+.big.adj{padding-inline:.9vw}
+@media(min-width:821px){.ctrl:not(.mrow){flex-wrap:nowrap;gap:.8vw}.ctrl:not(.mrow) .big{padding-inline:1.3vw;white-space:nowrap}.ctrl:not(.mrow) .big.adj{padding-inline:.9vw}}
 .ctrl.mrow{margin-top:1.4vh}
 .big.mus{font-size:min(2.6vh,1.7vw);min-height:min(6vh,4vw);padding:.4vh 1.6vw}
 .big.mus[aria-pressed=true]{background:var(--acc);color:var(--accInk)}
@@ -209,8 +211,10 @@ body.lunch{background:linear-gradient(light-dark(rgba(255,255,255,0),rgba(10,15,
         </div>
       </div>
       <div class="ctrl">
+        <button class="big alt adj" id="minusBtn" aria-label="1분 줄이기">−1분</button>
         <button class="big" id="startBtn">시작</button>
         <button class="big alt" id="resetBtn">처음부터</button>
+        <button class="big alt adj" id="plusBtn" aria-label="1분 늘리기">+1분</button>
         </div>
       <div class="ctrl mrow">
         <button class="big alt mus" id="calmBtn">잔잔한 음악</button>
@@ -250,6 +254,9 @@ body.lunch{background:linear-gradient(light-dark(rgba(255,255,255,0),rgba(10,15,
         <button type="submit">추가</button>
       </form>
       <p class="hint">줄을 바꾸고 싶은 곳에 / 를 넣고, 색을 넣고 싶은 낱말은 *낱말* 처럼 * 로 감싸세요. 체크한 문구만 화면에 보여요. 고른 내용은 이 브라우저에 저장돼요.</p>
+      <h3 style="margin-top:22px">시간 끝! 아래 문구</h3>
+      <div class="add"><input id="doneInput" maxlength="50" aria-label="시간 끝 문구"><button type="button" id="doneReset">처음 문구로</button></div>
+      <p class="hint">줄을 바꾸고 싶은 곳에 / 를 넣으세요 (예: 하던 것을 멈추고 / 선생님을 봐요). 시간마다 따로 저장돼요.</p>
     </div>
   </section>
 </div>
@@ -443,7 +450,11 @@ function renderAll() {
   if (!running && !paused) { total = left = c.min*60; $('until').textContent=''; paintTime(); }
 }
 
+const DONE_DEF = {morning:'아침 활동 끝!/1교시를 준비해요', break:'자리에 앉아/수업 준비해요', lunch:'교실로 돌아와/자리에 앉아요', finish:'모두 정리하고/바르게 앉아요', play:'놀이를 멈추고/정리해요', meal:'식사 시간 끝!/선생님을 봐요'};
+const doneText = () => (cur().done != null && cur().done.trim() !== '') ? cur().done : (DONE_DEF[st.mode] || '하던 것을 멈추고/선생님을 봐요');
+const doneHtml = () => doneText().split('/').map(x => esc(x.trim()).replace(/\*([^*]+)\*/g,'<span style="color:#ffe66b">$1</span>')).join('<br>');
 function renderRules() {
+  $('doneInput').value = doneText();
   const c = cur(), on = c.items.filter(i => i.on);
   $('rules').style.setProperty('--n', Math.max(on.length,3));
   $('rules').innerHTML = on.length
@@ -600,6 +611,19 @@ function musicStop(quick) {
   musKind = null; setMusicLbl();
 }
 function setUntil() { const e = new Date(endAt); $('until').textContent = e.getHours() + '시 ' + String(e.getMinutes()).padStart(2,'0') + '분까지'; }
+function addTime(d) {
+  if (running) {
+    left = Math.max(1, Math.min(3600, (endAt - Date.now())/1000 + d));
+    endAt = Date.now() + left*1000; total = Math.max(total, left); setUntil();
+  } else {
+    left = Math.max(1, Math.min(3600, left + d));
+    total = paused ? Math.max(total, left) : left;
+    if (!paused) $('until').textContent = '';
+    $('startBtn').textContent = paused ? '계속' : '시작';
+  }
+  if (left > st.warnSec) warned = false;
+  paintTime();
+}
 function applySec(sec) {
   if (sec > st.warnSec) warned = false;
   if (running) { endAt = Date.now() + sec*1000; left = sec; total = Math.max(total, sec); setUntil(); return; }
@@ -684,7 +708,7 @@ function loop() {
   if (st.warn && !warned && left > 0 && left <= st.warnSec) { warned = true; ding(); }
   if (left <= 0) {
     left = 0; stop(); paintTime(); musicStop();
-    $('doneMsg').innerHTML = st.mode === 'morning' ? '아침 활동 끝!<br>1교시를 준비해요' : st.mode === 'lunch' ? '교실로 돌아와<br>자리에 앉아요' : st.mode === 'finish' ? '모두 정리하고<br>바르게 앉아요' : st.mode === 'play' ? '놀이를 멈추고<br>정리해요' : st.mode === 'meal' ? '식사 시간 끝!<br>선생님을 봐요' : ACTS.includes(st.mode) ? '하던 것을 멈추고<br>선생님을 봐요' : '자리에 앉아<br>수업 준비해요';
+    $('doneMsg').innerHTML = doneHtml();
     $('done').classList.add('on'); $('doneBtn').focus();
     beep(); setTimeout(beep, 1300);
     return;
@@ -717,6 +741,10 @@ function reset() {
 
 $('startBtn').addEventListener('click', () => running ? pause() : start());
 $('resetBtn').addEventListener('click', reset);
+$('doneInput').addEventListener('input', e => { cur().done = e.target.value; save(); });
+$('doneReset').addEventListener('click', () => { delete cur().done; save(); $('doneInput').value = doneText(); });
+$('minusBtn').addEventListener('click', () => addTime(-60));
+$('plusBtn').addEventListener('click', () => addTime(60));
 $('doneBtn').addEventListener('click', () => { $('done').classList.remove('on'); reset(); });
 $('t-morning').addEventListener('click', () => { if (st.mode!=='morning') { st.mode='morning'; save(); reset(); renderAll(); } });
 $('viewBtn').addEventListener('click', () => { st.view = st.view === 'star' ? 'ring' : 'star'; save(); renderAll(); paintTime(); });
@@ -755,6 +783,8 @@ $('fsBtn').addEventListener('click', () => {
 });
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' && !/INPUT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); running ? pause() : start(); }
+  if (!/INPUT/.test(e.target.tagName) && (e.key === '+' || e.key === '=' || e.key === 'ArrowUp')) { e.preventDefault(); addTime(60); }
+  if (!/INPUT/.test(e.target.tagName) && (e.key === '-' || e.key === 'ArrowDown')) { e.preventDefault(); addTime(-60); }
 });
 
 $('bgs').addEventListener('click', e => { const b = e.target.closest('[data-bg]'); if (!b) return; st.bg = b.dataset.bg; save(); applyBg(); });
